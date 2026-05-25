@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>建筑风环境分析 - Wind Analysis</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: #1a1a2e; color: #ccc;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  min-height: 100vh; display: flex; flex-direction: column;
+  align-items: center; padding: 12px 16px; user-select: none;
+}
+.header { text-align: center; margin-bottom: 10px; }
+.header h1 {
+  font-size: 20px; font-weight: 600; letter-spacing: 1px;
+  background: linear-gradient(135deg, #4fc3f7, #29b6f6);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.header .subtitle { font-size: 12px; color: #666; margin-top: 2px; }
+.canvas-wrapper {
+  position: relative; background: #0d0d1a;
+  border: 1px solid #333; border-radius: 8px; overflow: hidden;
+  box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+}
+#mainCanvas { display: block; cursor: crosshair; }
+
+/* ---- 控制栏 ---- */
+.controls {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  margin-top: 8px; padding: 10px 16px;
+  background: #16213e; border: 1px solid #2a2a4a;
+  border-radius: 8px; font-size: 12px; width: 100%; max-width: 1400px;
+}
+.controls button {
+  background: #1a3a5c; border: 1px solid #2a5a8c;
+  color: #4fc3f7; padding: 6px 14px; border-radius: 5px;
+  cursor: pointer; font-size: 12px; white-space: nowrap;
+  transition: background 0.2s;
+}
+.controls button:hover { background: #2a4a6c; }
+.controls button.primary { background: #0d6efd; border-color: #0d6efd; color: #fff; }
+.controls button.primary:hover { background: #0b5ed7; }
+.controls button.danger { background: #5c1a1a; border: 1px solid #8c2a2a; color: #f77; }
+.controls button.danger:hover { background: #7c2a2a; }
+.controls label { color: #999; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.controls input[type="range"] {
+  width: 65px; accent-color: #4fc3f7;
+  background: transparent; cursor: pointer;
+}
+.controls input[type="checkbox"] { accent-color: #4fc3f7; cursor: pointer; }
+.controls .val { color: #4fc3f7; font-variant-numeric: tabular-nums; min-width: 22px; text-align: center; }
+
+/* ---- 状态栏 ---- */
+.status-bar {
+  width: 100%; max-width: 1400px; margin-top: 8px;
+  padding: 6px 16px; background: #0d1a2e;
+  border: 1px solid #2a2a4a; border-radius: 6px;
+  font-size: 12px; color: #888; text-align: center; min-height: 30px;
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+}
+
+/* ---- 图例 ---- */
+.legend {
+  display: flex; align-items: center; gap: 4px 10px;
+  flex-wrap: wrap; font-size: 11px; color: #888;
+  margin-left: auto;
+}
+.legend .bar {
+  width: 90px; height: 10px; border-radius: 3px;
+  background: linear-gradient(to right, #0044ff, #00ccff, #44ff44, #ffdd00, #ff2200);
+}
+
+/* ---- 响应式 ---- */
+@media (max-width: 700px) {
+  body { padding: 6px; }
+  .controls { gap: 4px 6px; padding: 6px 8px; font-size: 11px; }
+  .controls input[type="range"] { width: 45px; }
+  .header h1 { font-size: 16px; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🌬 建筑风环境分析</h1>
+  <div class="subtitle">Building Wind Analysis — 剖面 Section</div>
+</div>
+
+<div class="canvas-wrapper">
+  <canvas id="mainCanvas"></canvas>
+</div>
+
+<!-- 控制栏 -->
+<div class="controls">
+  <button id="btnStart" class="primary">▶ 开始分析</button>
+  <button id="btnReset" class="danger">↺ 重置</button>
+
+  <label>风速
+    <input type="range" id="sliderSpeed" min="0.3" max="3.0" step="0.1" value="1.8">
+    <span class="val" id="valSpeed">1.8</span>
+  </label>
+
+  <label>密度
+    <input type="range" id="sliderDensity" min="0.5" max="20" step="0.5" value="1.0">
+    <span class="val" id="valDensity">1.0</span>
+  </label>
+
+  <label>线粗
+    <input type="range" id="sliderWidth" min="0.5" max="5.0" step="0.25" value="1.8">
+    <span class="val" id="valWidth">1.8</span>
+  </label>
+
+  <label>点大
+    <input type="range" id="sliderPSize" min="0.5" max="6.0" step="0.25" value="2.0">
+    <span class="val" id="valPSize">2.0</span>
+  </label>
+
+  <label>吸力
+    <input type="range" id="sliderSuction" min="0.0" max="3.0" step="0.1" value="1.0">
+    <span class="val" id="valSuction">1.0</span>
+  </label>
+
+  <label><input type="checkbox" id="chkTrails" checked> 轨迹</label>
+  <label><input type="checkbox" id="chkVortex" checked> 涡流</label>
+  <label><input type="checkbox" id="chkImage" checked> 底图</label>
+  <button id="btnChangeImg">📁 换图</button>
+  <input type="file" id="fileInput" accept="image/*" style="display:none">
+
+  <button id="btnExport">📷 截图</button>
+
+  <div class="legend">
+    <span>风速</span>
+    <div class="bar"></div>
+    <span>慢</span><span style="color:#555">→</span><span>快</span>
+  </div>
+</div>
+
+<!-- 状态栏 -->
+<div class="status-bar" id="statusBar">
+  <span id="statusText">正在加载图片...</span>
+</div>
+
+<script>
+// ================================================================
+// 1. DOM 引用 & 状态
+// ================================================================
+const canvas = document.getElementById('mainCanvas');
+const ctx = canvas.getContext('2d');
+const statusText = document.getElementById('statusText');
+
+// 按钮 & 滑块
+const btnStart = document.getElementById('btnStart');
+const btnReset = document.getElementById('btnReset');
+const btnExport = document.getElementById('btnExport');
+
+const sliderSpeed = document.getElementById('sliderSpeed');
+const valSpeed = document.getElementById('valSpeed');
+const sliderDensity = document.getElementById('sliderDensity');
+const valDensity = document.getElementById('valDensity');
+const sliderWidth = document.getElementById('sliderWidth');
+const valWidth = document.getElementById('valWidth');
+const sliderPSize = document.getElementById('sliderPSize');
+const valPSize = document.getElementById('valPSize');
+const sliderSuction = document.getElementById('sliderSuction');
+const valSuction = document.getElementById('valSuction');
+const chkTrails = document.getElementById('chkTrails');
+const chkVortex = document.getElementById('chkVortex');
+const chkImage = document.getElementById('chkImage');
+const btnChangeImg = document.getElementById('btnChangeImg');
+const fileInput = document.getElementById('fileInput');
+
+const state = {
+  image: null, imgW: 0, imgH: 0, cW: 0, cH: 0, loaded: false,
+  polygon: [], polygonClosed: false, hoverPoint: null,
+  grid: [], gridCols: 0, gridRows: 0, showGrid: false,
+  particles: [], running: false,
+  windSpeed: 1.8, particleDensity: 1.0,
+  trailWidth: 1.8,         // 风线粗细
+  particleSize: 2.0,       // 粒子头部大小
+  showTrails: true, showVortex: true, showImage: true, roofSuctionStrength: 1.0,
+  vortexes: [],
+  animId: null, lastEmit: 0, lastFrameTime: 0,
+  bldgMinX: 0, bldgMaxX: 0, bldgMinY: 0, bldgMaxY: 0, bldgW: 0, bldgH: 0,
+};
+
+const CLOSE_RADIUS = 12;
+const GRID_RES = 6;
+const MAX_PARTICLES = 3000;
+const TRAIL_LEN = 50;
+const EMIT_MS = 15;
+const WIND_BASE = 1.5;
+
+// ================================================================
+// 2. 坐标工具（返回逻辑坐标，非 DPR 物理像素）
+// ================================================================
+function canvasXY(e) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - r.left) * (state.cW / r.width),
+    y: (e.clientY - r.top) * (state.cH / r.height),
+  };
+}
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+// ================================================================
+// 3. 图片加载 & Canvas 适配（含 Retina 高清）
+// ================================================================
+function loadImage(src) {
+  const img = new Image();
+  img.onload = () => {
+    state.image = img; state.imgW = img.naturalWidth; state.imgH = img.naturalHeight;
+    state.loaded = true; setupCanvas(); render();
+    setStatus('✅ 图片已加载 — 请在建筑轮廓上点击打点');
+  };
+  img.onerror = () => { setStatus('❌ 图片加载失败，请检查 section.jpg'); };
+  img.src = src;
+}
+
+function setupCanvas() {
+  const wrapper = canvas.parentElement;
+  const dpr = window.devicePixelRatio || 1;
+  const maxW = Math.min(wrapper.clientWidth || 800, window.innerWidth - 32);
+  const maxH = window.innerHeight * 0.7;
+  const sx = maxW / state.imgW, sy = maxH / state.imgH;
+  const scale = Math.min(sx, sy, 1);
+  state.cW = Math.floor(state.imgW * scale);
+  state.cH = Math.floor(state.imgH * scale);
+
+  // 高清：画布物理像素 = 逻辑像素 × DPR，CSS 尺寸保持逻辑值
+  canvas.width = state.cW * dpr;
+  canvas.height = state.cH * dpr;
+  canvas.style.width = state.cW + 'px';
+  canvas.style.height = state.cH + 'px';
+  // 坐标变换，后续所有绘制用逻辑坐标
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+// ================================================================
+// 4. 射线法 & 碰撞网格
+// ================================================================
+function pointInPolygon(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function generateGrid() {
+  if (state.polygon.length < 3 || !state.polygonClosed) return;
+  // 缓存建筑边界
+  state.bldgMinX = Infinity; state.bldgMaxX = 0;
+  state.bldgMinY = Infinity; state.bldgMaxY = 0;
+  for (const p of state.polygon) {
+    if (p.x < state.bldgMinX) state.bldgMinX = p.x;
+    if (p.x > state.bldgMaxX) state.bldgMaxX = p.x;
+    if (p.y < state.bldgMinY) state.bldgMinY = p.y;
+    if (p.y > state.bldgMaxY) state.bldgMaxY = p.y;
+  }
+  state.bldgW = state.bldgMaxX - state.bldgMinX;
+  state.bldgH = state.bldgMaxY - state.bldgMinY;
+
+  const r = GRID_RES;
+  state.gridCols = Math.ceil(state.cW / r);
+  state.gridRows = Math.ceil(state.cH / r);
+  state.grid = [];
+  for (let row = 0; row < state.gridRows; row++) {
+    state.grid[row] = [];
+    for (let col = 0; col < state.gridCols; col++) {
+      const cx = col * r + r / 2, cy = row * r + r / 2;
+      state.grid[row][col] = pointInPolygon(cx, cy, state.polygon);
+    }
+  }
+  setStatus('🌐 网格已生成，可以开始分析');
+  render();
+}
+
+function isBlocked(x, y) {
+  const col = Math.floor(x / GRID_RES), row = Math.floor(y / GRID_RES);
+  if (row < 0 || row >= state.gridRows || col < 0 || col >= state.gridCols) return false;
+  return state.grid[row] && state.grid[row][col] === true;
+}
+
+function drawGrid() {
+  if (!state.showGrid || !state.grid.length) return;
+  const r = GRID_RES;
+  for (let row = 0; row < state.gridRows; row++) {
+    for (let col = 0; col < state.gridCols; col++) {
+      const b = state.grid[row] && state.grid[row][col];
+      ctx.fillStyle = b ? 'rgba(255,60,60,0.2)' : 'rgba(60,255,60,0.06)';
+      ctx.fillRect(col * r, row * r, r, r);
+    }
+  }
+}
+
+// ================================================================
+// 5. 粒子系统
+// ================================================================
+function createParticle() {
+  const speed = WIND_BASE * state.windSpeed;
+  const y = 10 + Math.random() * (state.cH - 20);
+  return {
+    x: -10, y, alive: true,
+    vx: speed * (0.85 + Math.random() * 0.3),
+    vy: (Math.random() - 0.5) * 0.1,
+    trail: [], age: 0, passedRoof: false, collideDecel: 0,
+  };
+}
+
+function speedColor(speed) {
+  const r = Math.min(speed / (WIND_BASE * state.windSpeed * 1.8), 1);
+  const R = Math.min(Math.floor(r * 2 * 255), 255);
+  const G = Math.floor((1 - Math.abs(r - 0.5) * 2) * 210);
+  const B = Math.floor((1 - r) * 255);
+  return `rgb(${R},${G},${B})`;
+}
+
+function updateParticle(p) {
+  if (!p.alive) return;
+  if (state.showTrails) {
+    p.trail.push({ x: p.x, y: p.y });
+    if (p.trail.length > TRAIL_LEN) p.trail.shift();
+  }
+  const nx = p.x + p.vx, ny = p.y + p.vy;
+  let collided = false;
+
+  // ---- 碰撞检测 + 减速 ----
+  if (isBlocked(nx, p.y)) {
+    let above = -1, below = -1;
+    for (let dy = 1; dy <= 50; dy++) { if (!isBlocked(p.x, p.y - dy)) { above = dy; break; } }
+    for (let dy = 1; dy <= 50; dy++) { if (!isBlocked(p.x, p.y + dy)) { below = dy; break; } }
+    if (above > 0 && (below < 0 || above <= below)) {
+      p.vy = -Math.abs(p.vy) - 0.8; p.vx *= 0.25;
+    } else if (below > 0) {
+      p.vy = Math.abs(p.vy) + 0.8; p.vx *= 0.25;
+    } else {
+      p.vx *= -0.15; p.vy = (Math.random() - 0.5) * 2;
+    }
+    p.collideDecel = 30;  // 碰撞后减速持续 30 帧
+    collided = true;
+  } else if (isBlocked(p.x, ny)) {
+    p.vy *= -0.3; p.vx *= 0.7;
+    p.collideDecel = 15;
+    collided = true;
+  }
+
+  // ---- 自由气流 & 屋面吸力 ----
+  // 吸力独立于碰撞状态运行：即使粒子刚好擦过建筑边缘也能触发
+  if (state.polygonClosed) {
+    const bR = state.bldgMaxX, bL = state.bldgMinX;
+    const bT = state.bldgMinY, bB = state.bldgMaxY;
+    const bW = state.bldgW, bH = state.bldgH;
+
+    // 检测粒子越过屋面（范围放宽）
+    if (!p.passedRoof) {
+      // 在建筑顶部±很大范围内从左到右越过都算
+      if (p.x > bL && p.x < bR + 20 &&
+          p.y > bT - bH * 0.3 && p.y < bT + bH * 0.25) {
+        p.passedRoof = true;
+      }
+    }
+
+    // ===== 屋面吸力区 =====
+    // 位置：建筑右后方（背风面），屋面高度附近
+    // 物理：气流在屋面边缘分离 → 负压区 → 向下吸附 + 回流
+    if (p.passedRoof && p.x > bR - 20 && p.x < bR + bW * 1.8) {
+      const distFromRoof = p.x - bR;
+      const maxDist = bW * 1.5;
+      const strength = Math.max(0, 1 - distFromRoof / maxDist);
+
+      // 吸力中心：屋檐高度略下方
+      const roofLevel = bT + bH * 0.15;
+      const dyToRoof = roofLevel - p.y;
+
+      if (strength > 0.01) {
+        // 垂直吸附：粒子在中心下方→向上吸，上方→向下拉
+        if (dyToRoof > 8) {
+          p.vy -= strength * 0.35 * state.roofSuctionStrength;
+        } else if (dyToRoof < -8) {
+          p.vy += strength * 0.5 * state.roofSuctionStrength;
+        } else {
+          // 在吸力中心附近：向中心聚拢
+          p.vy += dyToRoof * 0.02 * state.roofSuctionStrength;
+        }
+
+        // 水平拖拽（制造回流）：在背风区产生反向气流
+        p.vx -= strength * 0.12 * state.roofSuctionStrength;
+
+        // 如果被拖住且在强吸力区 → 强制产生明显回流
+        if (strength > 0.3 && p.vx < 0.5) {
+          p.vx -= strength * 0.08 * state.roofSuctionStrength;
+        }
+        if (strength > 0.5 && p.vx < 0.2) {
+          p.vx -= strength * 0.1 * state.roofSuctionStrength;
+        }
+      }
+    }
+
+    // ===== 碰撞减速恢复 =====
+    if (p.collideDecel > 0) {
+      p.collideDecel--;
+      // 减速恢复期：缓慢恢复到目标速度
+      const tv = WIND_BASE * state.windSpeed * 0.4;
+      p.vx += (tv - p.vx) * 0.03;
+      p.vy *= 0.95;
+    } else {
+      // ===== 自由气流（仅非碰撞时） =====
+      if (!collided) {
+        // 在吸力区减弱阻尼，让吸力效果更明显
+        if (p.passedRoof && p.x > bR - 10 && p.x < bR + bW * 1.2) {
+          p.vy *= 0.985;
+        } else {
+          p.vy *= 0.97;
+        }
+        const tv = WIND_BASE * state.windSpeed * (1.0 + p.age * 0.0006);
+        p.vx += (tv - p.vx) * 0.012;
+        const hr = p.y / state.cH;
+        p.vx *= (1 + (1 - hr) * 0.1);
+      }
+    }
+  } else if (!collided && p.collideDecel <= 0) {
+    p.vy *= 0.97;
+    const tv = WIND_BASE * state.windSpeed * (1.0 + p.age * 0.0006);
+    p.vx += (tv - p.vx) * 0.012;
+    const hr = p.y / state.cH;
+    p.vx *= (1 + (1 - hr) * 0.1);
+  } else if (p.collideDecel > 0) {
+    p.collideDecel--;
+    const tv = WIND_BASE * state.windSpeed * 0.4;
+    p.vx += (tv - p.vx) * 0.03;
+    p.vy *= 0.95;
+  }
+
+  // 限速（扩大反向速度范围以允许回流）
+  const mv = WIND_BASE * state.windSpeed * 3;
+  p.vx = Math.max(-mv * 0.5, Math.min(mv, p.vx));
+  p.vy = Math.max(-mv * 0.5, Math.min(mv * 0.5, p.vy));
+
+  p.x += p.vx; p.y += p.vy; p.age++;
+  if (p.x > state.cW + 30 || p.y < -100 || p.y > state.cH + 100) p.alive = false;
+}
+
+// ================================================================
+// 6. 粒子绘制（纯线条 + 圆点，无箭头）
+// ================================================================
+function drawParticle(p) {
+  if (!p.alive) return;
+  const spd = Math.hypot(p.vx, p.vy);
+  const col = speedColor(spd);
+  const baseW = state.trailWidth;
+
+  // 轨迹线：渐变透明度 + 渐变宽度
+  if (state.showTrails && p.trail.length > 1) {
+    const trail = p.trail;
+    for (let i = 1; i < trail.length; i++) {
+      const t = i / trail.length;
+      const alpha = t * 0.55;
+      const w = baseW * (0.3 + t * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(trail[i-1].x, trail[i-1].y);
+      ctx.lineTo(trail[i].x, trail[i].y);
+      ctx.strokeStyle = col.replace('rgb', 'rgba').replace(')', `,${alpha})`);
+      ctx.lineWidth = w;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+  }
+
+  // 粒子头部：独立控制大小的圆点
+  const headR = state.particleSize;
+  if (headR > 0.3) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, headR, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+  }
+}
+
+// ================================================================
+// 7. 涡流系统
+// ================================================================
+function generateVortexes() {
+  state.vortexes = [];
+  if (!state.polygonClosed || state.polygon.length < 3) return;
+
+  const bR = state.bldgMaxX, bL = state.bldgMinX;
+  const bT = state.bldgMinY, bB = state.bldgMaxY;
+  const bW = state.bldgW, bH = state.bldgH;
+
+  // 主涡：屋面吸力驱动的背风涡旋
+  const cX = bR + bW * 0.25;
+  const cY = bT + bH * 0.35;
+  const r0 = Math.min(bW * 0.5, bH * 0.4);
+
+  for (let ring = 0; ring < 3; ring++) {
+    const rr = r0 * (0.2 + ring * 0.32), inten = 1 - ring * 0.2;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const ox = cX + Math.cos(a) * rr;
+      const oy = cY + Math.sin(a) * rr * 0.55;
+      state.vortexes.push({
+        x: ox, y: oy, ox, oy,
+        vx: -Math.sin(a) * 0.6 * inten,
+        vy: Math.cos(a) * 0.6 * inten,
+        phase: Math.random() * Math.PI * 2, inten, ring,
+      });
+    }
+  }
+
+  // 次生反向涡（地面附近）
+  const c2x = bR + bW * 0.6;
+  const c2y = bB - bH * 0.1;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const rr = r0 * 0.25 * (0.5 + Math.random() * 0.5);
+    const ox = c2x + Math.cos(a) * rr;
+    const oy = c2y + Math.sin(a) * rr * 0.5;
+    state.vortexes.push({
+      x: ox, y: oy, ox, oy,
+      vx: Math.sin(a) * 0.3, vy: -Math.cos(a) * 0.3,
+      phase: Math.random() * Math.PI * 2, inten: 0.35, ring: 0,
+    });
+  }
+}
+
+function drawVortexes() {
+  if (!state.showVortex || !state.vortexes.length) return;
+
+  let cx = 0, cy = 0, n = 0;
+  for (const v of state.vortexes) { cx += v.ox; cy += v.oy; n++; }
+  cx /= n; cy /= n;
+
+  for (let ring = 0; ring < 3; ring++) {
+    const r = 15 + ring * 26;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, r * 0.55, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(170,130,255,${0.06 + ring * 0.04})`;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  for (const v of state.vortexes) {
+    const a = 0.1 + v.inten * 0.25;
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, 1.2 + v.ring * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(170,130,255,${a})`;
+    ctx.fill();
+  }
+}
+
+// ================================================================
+// 8. 多边形绘制（边界加粗：4px 青蓝 + 1px 亮蓝光晕）
+// ================================================================
+function drawPolygon() {
+  // 仿真运行时隐藏选框线（截图更干净）
+  if (state.running) return;
+  const pts = state.polygon;
+  if (!pts.length) return;
+
+  // 光晕层
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  if (state.polygonClosed) ctx.closePath();
+  ctx.strokeStyle = 'rgba(79,195,247,0.2)';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  // 主线
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  if (state.polygonClosed) ctx.closePath();
+  ctx.strokeStyle = '#4fc3f7';
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  if (state.polygonClosed) {
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(79,195,247,0.1)';
+    ctx.fill();
+    ctx.strokeStyle = '#4fc3f7';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < pts.length; i++) {
+    const h = state.hoverPoint === i;
+    ctx.beginPath();
+    ctx.arc(pts[i].x, pts[i].y, h ? 8 : 6, 0, Math.PI * 2);
+    ctx.fillStyle = (i === 0 && !state.polygonClosed) ? '#ffd54f' : '#4fc3f7';
+    ctx.fill();
+    if (i === 0 && !state.polygonClosed) {
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
+
+  if (!state.polygonClosed && state.hoverPoint && typeof state.hoverPoint === 'object') {
+    ctx.beginPath();
+    ctx.moveTo(pts[pts.length-1].x, pts[pts.length-1].y);
+    ctx.lineTo(state.hoverPoint.x, state.hoverPoint.y);
+    ctx.strokeStyle = 'rgba(79,195,247,0.3)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5,5]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+// ================================================================
+// 9. 主渲染
+// ================================================================
+function render() {
+  ctx.clearRect(0, 0, state.cW, state.cH);
+  if (state.loaded && state.image && state.showImage) {
+    ctx.drawImage(state.image, 0, 0, state.imgW, state.imgH, 0, 0, state.cW, state.cH);
+  }
+  drawGrid();
+  drawPolygon();
+  drawVortexes();
+  if (state.running) {
+    for (const p of state.particles) drawParticle(p);
+  }
+}
+
+// ================================================================
+// 10. 多边形操作
+// ================================================================
+function addVertex(pt) {
+  if (state.polygonClosed) return;
+  if (state.polygon.length >= 3 && dist(pt, state.polygon[0]) < CLOSE_RADIUS) {
+    closePolygon(); return;
+  }
+  state.polygon.push({ x: pt.x, y: pt.y });
+  updateStatusText(); render();
+}
+
+function closePolygon() {
+  if (state.polygon.length < 3 || state.polygonClosed) return;
+  state.polygonClosed = true;
+  generateGrid(); generateVortexes(); render();
+  setStatus('🔒 轮廓已闭合 — 点击"开始分析"');
+}
+
+function undoVertex() {
+  if (state.polygonClosed) { state.polygonClosed = false; setStatus('✏️ 轮廓已打开'); }
+  else if (state.polygon.length > 0) state.polygon.pop();
+  else return;
+  updateStatusText(); render();
+}
+
+function resetAll() {
+  if (state.running) stopSimulation();
+  state.polygon = []; state.polygonClosed = false;
+  state.grid = []; state.vortexes = []; state.showGrid = false;
+  setStatus('🔄 已重置 — 重新标记建筑轮廓'); render();
+}
+
+// ================================================================
+// 11. 模拟控制
+// ================================================================
+function startSimulation() {
+  if (!state.polygonClosed || state.polygon.length < 3) {
+    setStatus('⚠️ 请先标记并闭合建筑轮廓'); return;
+  }
+  state.particles = [];
+  generateVortexes();
+  state.running = true; state.lastEmit = 0; state.lastFrameTime = 0;
+  btnStart.textContent = '⏸ 暂停';
+  canvas.style.cursor = 'default';
+  setStatus('🌬 风环境分析运行中（屋面吸力已开启）... Space 暂停');
+  if (state.animId) cancelAnimationFrame(state.animId);
+  state.animId = requestAnimationFrame(animate);
+}
+
+function stopSimulation() {
+  state.running = false;
+  if (state.animId) { cancelAnimationFrame(state.animId); state.animId = null; }
+  btnStart.textContent = '▶ 开始分析';
+  canvas.style.cursor = 'crosshair';
+  setStatus('⏸ 已暂停');
+}
+
+function toggleSimulation() {
+  state.running ? stopSimulation() : startSimulation();
+}
+
+function animate(timestamp) {
+  if (!state.running) return;
+  if (!state.lastFrameTime) state.lastFrameTime = timestamp;
+  const dt = Math.min(timestamp - state.lastFrameTime, 50);
+  state.lastFrameTime = timestamp;
+
+  state.lastEmit += dt;
+  const interval = EMIT_MS / state.particleDensity;
+  while (state.lastEmit >= interval && state.particles.length < MAX_PARTICLES) {
+    state.particles.push(createParticle());
+    state.lastEmit -= interval;
+  }
+  for (const p of state.particles) updateParticle(p);
+  state.particles = state.particles.filter(p => p.alive);
+
+  for (const v of state.vortexes) {
+    v.phase += 0.018 * v.inten;
+    v.x = v.ox + Math.cos(v.phase) * 0.5;
+    v.y = v.oy + Math.sin(v.phase) * 0.4;
+  }
+
+  render();
+  state.animId = requestAnimationFrame(animate);
+}
+
+// ================================================================
+// 12. 导出截图
+// ================================================================
+function exportPNG() {
+  if (!state.loaded) return;
+  try {
+    // 用导出用离屏 canvas（逻辑分辨率）重新合成
+    const ec = document.createElement('canvas');
+    ec.width = state.cW;
+    ec.height = state.cH;
+    const ectx = ec.getContext('2d');
+
+    // 底图
+    if (state.image) {
+      ectx.drawImage(state.image, 0, 0, state.imgW, state.imgH, 0, 0, state.cW, state.cH);
+    }
+
+    // 把主 canvas 的 DPR 内容缩放绘制到导出 canvas
+    ectx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, state.cW, state.cH);
+
+    const link = document.createElement('a');
+    link.download = 'wind-analysis.png';
+    link.href = ec.toDataURL('image/png');
+    link.click();
+    setStatus('✅ 截图已下载 (' + state.cW + '×' + state.cH + ')');
+  } catch (e) {
+    // 降级方案：直接尝试主 canvas
+    try {
+      const link = document.createElement('a');
+      link.download = 'wind-analysis.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      setStatus('✅ 截图已下载');
+    } catch (e2) {
+      setStatus('❌ 截图失败，请用浏览器截图工具 (Ctrl+Shift+S)');
+      console.warn('ExportPNG error:', e2);
+    }
+  }
+}
+
+// ================================================================
+// 13. 状态提示
+// ================================================================
+function setStatus(msg) { statusText.textContent = msg; }
+
+function updateStatusText() {
+  const n = state.polygon.length;
+  if (state.polygonClosed) setStatus('🔒 轮廓已闭合 (' + n + ' 顶点)');
+  else if (n === 0) setStatus('👆 点击图片标记建筑轮廓顶点');
+  else setStatus('✏️ 已标记 ' + n + ' 顶点 — 点击起点(黄色)闭合，右键撤销');
+}
+
+// ================================================================
+// 14. 事件绑定
+// ================================================================
+canvas.addEventListener('click', e => {
+  if (!state.loaded || state.running) return;
+  addVertex(canvasXY(e));
+});
+
+canvas.addEventListener('mousemove', e => {
+  const pt = canvasXY(e);
+  if (!state.polygonClosed && state.polygon.length >= 3 && dist(pt, state.polygon[0]) < CLOSE_RADIUS) {
+    state.hoverPoint = 0; canvas.style.cursor = 'pointer';
+  } else if (!state.polygonClosed && state.polygon.length > 0) {
+    state.hoverPoint = pt; canvas.style.cursor = 'crosshair';
+  }
+  if (!state.polygonClosed) render();
+});
+
+canvas.addEventListener('mouseleave', () => {
+  state.hoverPoint = null; if (!state.running) render();
+});
+
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault(); if (!state.loaded || state.running) return; undoVertex();
+});
+
+btnStart.addEventListener('click', toggleSimulation);
+btnReset.addEventListener('click', resetAll);
+btnExport.addEventListener('click', exportPNG);
+btnChangeImg.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    const img = new Image();
+    img.onload = () => {
+      if (state.running) stopSimulation();
+      state.image = img; state.imgW = img.naturalWidth; state.imgH = img.naturalHeight;
+      state.polygon = []; state.polygonClosed = false;
+      state.grid = []; state.vortexes = [];
+      state.loaded = true; setupCanvas(); render();
+      setStatus('✅ 已替换底图 — 重新标记建筑轮廓');
+    };
+    img.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+  e.target.value = '';
+});
+
+sliderSpeed.addEventListener('input', () => {
+  state.windSpeed = parseFloat(sliderSpeed.value);
+  valSpeed.textContent = sliderSpeed.value;
+});
+sliderDensity.addEventListener('input', () => {
+  state.particleDensity = parseFloat(sliderDensity.value);
+  valDensity.textContent = sliderDensity.value;
+  // 密度上限 20x
+});
+sliderWidth.addEventListener('input', () => {
+  state.trailWidth = parseFloat(sliderWidth.value);
+  valWidth.textContent = sliderWidth.value;
+});
+sliderSuction.addEventListener('input', () => {
+  state.roofSuctionStrength = parseFloat(sliderSuction.value);
+  valSuction.textContent = sliderSuction.value;
+});
+
+sliderPSize.addEventListener('input', () => {
+  state.particleSize = parseFloat(sliderPSize.value);
+  valPSize.textContent = sliderPSize.value;
+});
+chkTrails.addEventListener('change', () => { state.showTrails = chkTrails.checked; });
+chkVortex.addEventListener('change', () => { state.showVortex = chkVortex.checked; });
+chkImage.addEventListener('change', () => { state.showImage = chkImage.checked; render(); });
+
+document.addEventListener('keydown', e => {
+  if (e.key === ' ') { e.preventDefault(); if (state.polygonClosed) toggleSimulation(); }
+  if ((e.key === 'z' || e.key === 'Z') && e.ctrlKey) { e.preventDefault(); undoVertex(); }
+  if (e.key === 'Escape') resetAll();
+  if (e.key === 'g' || e.key === 'G') {
+    if (state.grid.length) {
+      state.showGrid = !state.showGrid;
+      setStatus(state.showGrid ? '🔍 网格调试开启' : '🔍 网格调试关闭');
+      render();
+    }
+  }
+});
+
+window.addEventListener('resize', () => {
+  clearTimeout(window._rsz);
+  window._rsz = setTimeout(() => { if (state.loaded) { setupCanvas(); render(); } }, 200);
+});
+
+// ================================================================
+// 15. 启动
+// ================================================================
+loadImage('section.jpg');
+</script>
+</body>
+</html>
